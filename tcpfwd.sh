@@ -172,7 +172,10 @@ prompt_config() {
   info "目录=${INSTALL_DIR}  端口=${WEB_PORT}  密码=****"
   ask "确认安装并 systemctl enable？(Y/n):"
   read -r yn || true
-  [[ "${yn:-Y}" =~ ^[Nn]$ ]] && { warn "已取消"; exit 0; }
+  if [[ "${yn:-Y}" =~ ^[Nn]$ ]]; then
+    warn "已取消"
+    exit 0
+  fi
 }
 
 json_escape() {
@@ -387,6 +390,7 @@ do_install() {
   validate_port "$WEB_PORT" || { error "端口无效"; exit 1; }
   [[ ${#PASSWORD} -ge 4 ]] || { error "密码至少 4 位"; exit 1; }
 
+  info "开始安装..."
   mkdir -p "$INSTALL_DIR"
   download_binary "${INSTALL_DIR}/${APP_NAME}"
   write_env_and_scripts
@@ -408,7 +412,7 @@ do_install() {
   echo "  面板 : http://服务器IP:${WEB_PORT}"
   echo "  服务 : systemctl status|restart tcpfwd"
   echo "  开机 : 已 enable"
-  echo "  卸载 : bash <(curl -sSL <url>/tcpfwd.sh) --uninstall"
+  echo "  卸载 : bash <(curl -sSL https://github.com/pyxwzs/tcpfwd/releases/latest/download/tcpfwd.sh) --uninstall"
   echo "======================================"
 }
 
