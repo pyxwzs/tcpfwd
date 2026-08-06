@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>tcpfwd</title>
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/root.css">
+</head>
+<body>
+<div class="page-filter"></div>
+
+<div id="login-gate" class="login-gate">
+  <form class="login-card" onsubmit="return submitGate(event)">
+    <div class="brand-name">tcpfwd</div>
+    <h2 id="gate-desc">输入密码进入管理面板</h2>
+    <input id="gate-pass" type="password" placeholder="密码" required>
+    <input id="gate-pass2" type="password" placeholder="确认密码" hidden>
+    <button class="btn" type="submit" id="gate-btn">登录</button>
+    <div class="err" id="login-err"></div>
+  </form>
+</div>
+
+<div id="app" class="shell" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-name">tcpfwd</div>
+      <div class="brand-sub">TCP / UDP 转发</div>
+    </div>
+    <div class="top-actions">
+      <button class="btn" type="button" onclick="openModal('add')">＋ 添加</button>
+      <button class="icon-btn" type="button" onclick="openModal('pass')" title="修改密码">
+        <svg viewBox="0 0 1024 1024"><path d="M832 464H768V320a256 256 0 1 0-512 0v144H192a64 64 0 0 0-64 64v384a64 64 0 0 0 64 64h640a64 64 0 0 0 64-64V528a64 64 0 0 0-64-64zM320 320a192 192 0 1 1 384 0v144H320V320z"/></svg>
+      </button>
+      <button class="icon-btn" type="button" onclick="refresh()" title="刷新">
+        <svg viewBox="0 0 1024 1024"><path d="M512 128a384 384 0 1 0 128.9 743.2 32 32 0 0 0-21.5-59.3A320 320 0 1 1 736 384h-96a32 32 0 0 0 0 64h160a32 32 0 0 0 32-32V256a32 32 0 0 0-64 0v71.4A384 384 0 0 0 512 128z"/></svg>
+      </button>
+      <button class="icon-btn" type="button" onclick="doLogout()" title="退出">
+        <svg viewBox="0 0 1024 1024"><path d="M868 732h-54c-4.4 0-8 3.6-8 8v142H218V144h588v142c0 4.4 3.6 8 8 8h54c4.4 0 8-3.6 8-8V740c0-4.4-3.6-8-8-8zM433 600h268c4.4 0 8-3.6 8-8v-48c0-4.4-3.6-8-8-8H433c-4.4 0-8 3.6-8 8v48c0 4.4 3.6 8 8 8z"/></svg>
+      </button>
+      <label class="theme-switch" title="主题">
+        <input type="checkbox" id="theme-tog" checked>
+        <span></span>
+      </label>
+    </div>
+  </header>
+
+  <div class="stats-row">
+    <div class="stat-card"><div class="n" id="s-total">0</div><div class="l">规则总数</div></div>
+    <div class="stat-card"><div class="n" id="s-run">0</div><div class="l">运行中</div></div>
+    <div class="stat-card"><div class="n" id="s-active">0</div><div class="l">当前连接</div></div>
+  </div>
+
+  <div class="section-head">
+    <h2>转发列表</h2>
+    <span class="muted" id="s-uptime">刚启动</span>
+  </div>
+  <div class="rule-list" id="list"></div>
+  <div class="foot">tcpfwd</div>
+</div>
+
+<div id="modal-add" class="modal" hidden>
+  <div class="modal-mask" onclick="closeModal('add')"></div>
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h3>添加规则</h3>
+        <p class="modal-desc">把本地端口流量转到目标地址</p>
+      </div>
+      <button type="button" class="modal-close" onclick="closeModal('add')" aria-label="关闭">
+        <svg viewBox="0 0 24 24"><path d="M6.4 6.4a1 1 0 0 1 1.4 0L12 10.6l4.2-4.2a1 1 0 1 1 1.4 1.4L13.4 12l4.2 4.2a1 1 0 0 1-1.4 1.4L12 13.4l-4.2 4.2a1 1 0 0 1-1.4-1.4L10.6 12 6.4 7.8a1 1 0 0 1 0-1.4z"/></svg>
+      </button>
+    </div>
+    <form onsubmit="return addRule(event)">
+      <div class="field">
+        <span class="field-label">协议</span>
+        <div class="seg" id="proto-seg">
+          <button type="button" class="seg-item active" data-v="tcp" onclick="pickProto(this)">TCP</button>
+          <button type="button" class="seg-item" data-v="udp" onclick="pickProto(this)">UDP</button>
+        </div>
+        <input type="hidden" id="protocol" value="tcp">
+      </div>
+      <div class="field">
+        <span class="field-label">名称 <em>可选</em></span>
+        <input id="name" placeholder="例如 ssh-home" autocomplete="off">
+      </div>
+      <div class="route">
+        <div class="field">
+          <span class="field-label">本地监听</span>
+          <input id="listen" placeholder=":2222" required autocomplete="off">
+        </div>
+        <div class="route-arrow" aria-hidden="true">→</div>
+        <div class="field">
+          <span class="field-label">目标地址</span>
+          <input id="target" placeholder="192.168.1.10:22" required autocomplete="off">
+        </div>
+      </div>
+      <div class="err" id="err"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" onclick="closeModal('add')">取消</button>
+        <button class="btn" type="submit">确认添加</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="modal-pass" class="modal" hidden>
+  <div class="modal-mask" onclick="closeModal('pass')"></div>
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h3>修改密码</h3>
+        <p class="modal-desc">修改后需使用新密码登录</p>
+      </div>
+      <button type="button" class="modal-close" onclick="closeModal('pass')" aria-label="关闭">
+        <svg viewBox="0 0 24 24"><path d="M6.4 6.4a1 1 0 0 1 1.4 0L12 10.6l4.2-4.2a1 1 0 1 1 1.4 1.4L13.4 12l4.2 4.2a1 1 0 0 1-1.4 1.4L12 13.4l-4.2 4.2a1 1 0 0 1-1.4-1.4L10.6 12 6.4 7.8a1 1 0 0 1 0-1.4z"/></svg>
+      </button>
+    </div>
+    <form onsubmit="return changePass(event)">
+      <div class="field">
+        <span class="field-label">原密码</span>
+        <input id="old-pass" type="password" required autocomplete="current-password" placeholder="当前密码">
+      </div>
+      <div class="field">
+        <span class="field-label">新密码</span>
+        <input id="new-pass" type="password" required autocomplete="new-password" placeholder="至少 4 位">
+      </div>
+      <div class="err" id="pass-err"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" onclick="closeModal('pass')">取消</button>
+        <button class="btn" type="submit">保存修改</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="modal-confirm" class="modal" hidden>
+  <div class="modal-mask" onclick="closeConfirm(false)"></div>
+  <div class="modal-card modal-card-sm">
+    <div class="modal-head">
+      <div>
+        <h3 id="confirm-title">确认</h3>
+        <p class="modal-desc" id="confirm-desc"></p>
+      </div>
+      <button type="button" class="modal-close" onclick="closeConfirm(false)" aria-label="关闭">
+        <svg viewBox="0 0 24 24"><path d="M6.4 6.4a1 1 0 0 1 1.4 0L12 10.6l4.2-4.2a1 1 0 1 1 1.4 1.4L13.4 12l4.2 4.2a1 1 0 0 1-1.4 1.4L12 13.4l-4.2 4.2a1 1 0 0 1-1.4-1.4L10.6 12 6.4 7.8a1 1 0 0 1 0-1.4z"/></svg>
+      </button>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" onclick="closeConfirm(false)">取消</button>
+      <button class="btn danger" type="button" id="confirm-ok" onclick="closeConfirm(true)">确定</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const startedAt = Date.now();
+let timer = null, needSetup = false;
+
+const tog = $('theme-tog');
+if (localStorage.getItem('theme') === 'Dark') {
+  document.documentElement.setAttribute('data-theme', 'Dark');
+  tog.checked = false;
+}
+tog.addEventListener('change', () => {
+  if (tog.checked) {
+    document.documentElement.removeAttribute('data-theme');
+    localStorage.setItem('theme', 'Light');
+  } else {
+    document.documentElement.setAttribute('data-theme', 'Dark');
+    localStorage.setItem('theme', 'Dark');
+  }
+});
+
+const fmt = n => {
+  n = n || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n/1024).toFixed(1) + ' KB';
+  return (n/1048576).toFixed(1) + ' MB';
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function fmtUptime() {
+  const s = Math.floor((Date.now() - startedAt) / 1000);
+  if (s < 60) return '运行 ' + s + 's';
+  if (s < 3600) return '运行 ' + Math.floor(s/60) + ' 分钟';
+  return '运行 ' + Math.floor(s/3600) + ' 小时';
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    ...opts
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !['/api/auth','/api/login','/api/setup'].includes(path)) {
+    showGate(); throw new Error('请先登录');
+  }
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function pickProto(btn) {
+  document.querySelectorAll('#proto-seg .seg-item').forEach(el => el.classList.remove('active'));
+  btn.classList.add('active');
+  $('protocol').value = btn.dataset.v;
+}
+
+function openModal(name) {
+  const el = $('modal-' + name);
+  el.hidden = false;
+  requestAnimationFrame(() => el.classList.add('show'));
+  document.body.style.overflow = 'hidden';
+  if (name === 'add') setTimeout(() => $('listen').focus(), 80);
+  if (name === 'pass') setTimeout(() => $('old-pass').focus(), 80);
+}
+
+function closeModal(name) {
+  const el = $('modal-' + name);
+  if (!el || el.hidden) return;
+  el.classList.remove('show');
+  setTimeout(() => {
+    el.hidden = true;
+    document.body.style.overflow = '';
+  }, 200);
+  if (name === 'add') {
+    $('protocol').value = 'tcp';
+    $('name').value = '';
+    $('listen').value = '';
+    $('target').value = '';
+    $('err').textContent = '';
+    document.querySelectorAll('#proto-seg .seg-item').forEach(el => {
+      el.classList.toggle('active', el.dataset.v === 'tcp');
+    });
+  }
+  if (name === 'pass') {
+    $('old-pass').value = '';
+    $('new-pass').value = '';
+    $('pass-err').textContent = '';
+  }
+}
+
+function setGateMode(setup) {
+  needSetup = setup;
+  $('gate-pass2').hidden = !setup;
+  $('gate-pass2').required = setup;
+  $('gate-desc').textContent = setup ? '首次使用，请设置管理密码' : '输入密码进入管理面板';
+  $('gate-btn').textContent = setup ? '确认设置' : '登录';
+}
+
+function showGate(setup) {
+  if (typeof setup === 'boolean') setGateMode(setup);
+  closeConfirm(false);
+  closeModal('add'); closeModal('pass');
+  $('login-gate').style.display = 'flex';
+  $('app').hidden = true;
+  if (timer) { clearInterval(timer); timer = null; }
+}
+
+function showApp() {
+  $('login-gate').style.display = 'none';
+  $('app').hidden = false;
+  refresh();
+  if (!timer) timer = setInterval(refresh, 3000);
+}
+
+async function submitGate(ev) {
+  ev.preventDefault();
+  const pass = $('gate-pass').value;
+  try {
+    if (needSetup) {
+      if (pass !== $('gate-pass2').value) throw new Error('两次密码不一致');
+      await api('/api/setup', { method: 'POST', body: JSON.stringify({ password: pass }) });
+    } else {
+      await api('/api/login', { method: 'POST', body: JSON.stringify({ password: pass }) });
+    }
+    $('login-err').textContent = '';
+    $('gate-pass').value = ''; $('gate-pass2').value = '';
+    showApp();
+  } catch (e) { $('login-err').textContent = e.message; }
+  return false;
+}
+
+let confirmResolver = null;
+
+function askConfirm({ title, desc, okText, danger }) {
+  return new Promise(resolve => {
+    confirmResolver = resolve;
+    $('confirm-title').textContent = title || '确认';
+    $('confirm-desc').textContent = desc || '';
+    const ok = $('confirm-ok');
+    ok.textContent = okText || '确定';
+    ok.className = 'btn' + (danger === false ? '' : ' danger');
+    const el = $('modal-confirm');
+    el.hidden = false;
+    requestAnimationFrame(() => el.classList.add('show'));
+    document.body.style.overflow = 'hidden';
+  });
+}
+
+function closeConfirm(ok) {
+  const el = $('modal-confirm');
+  el.classList.remove('show');
+  setTimeout(() => {
+    el.hidden = true;
+    if (!$('modal-add')?.classList.contains('show') && !$('modal-pass')?.classList.contains('show')) {
+      document.body.style.overflow = '';
+    }
+  }, 200);
+  if (confirmResolver) {
+    const r = confirmResolver;
+    confirmResolver = null;
+    r(!!ok);
+  }
+}
+
+async function doLogout() {
+  const ok = await askConfirm({
+    title: '退出登录',
+    desc: '确定要退出当前会话吗？退出后需要重新输入密码。',
+    okText: '退出',
+    danger: true
+  });
+  if (!ok) return;
+  try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
+  setGateMode(false); showGate();
+}
+
+async function changePass(ev) {
+  ev.preventDefault();
+  try {
+    await api('/api/password', {
+      method: 'POST',
+      body: JSON.stringify({ old: $('old-pass').value, new: $('new-pass').value })
+    });
+    closeModal('pass');
+    alert('密码已更新');
+  } catch (e) { $('pass-err').textContent = e.message; }
+  return false;
+}
+
+function render(rules) {
+  const running = rules.filter(r => r.running).length;
+  const active = rules.reduce((s, r) => s + (r.stats.active || 0), 0);
+  $('s-total').textContent = rules.length;
+  $('s-run').textContent = running;
+  $('s-active').textContent = active;
+  $('s-uptime').textContent = fmtUptime();
+
+  const el = $('list');
+  if (!rules.length) {
+    el.innerHTML = '<div class="empty">暂无规则，点击右上角 <strong>添加</strong> 开始</div>';
+    return;
+  }
+  el.innerHTML = rules.map(r => `
+    <div class="rule-card">
+      <div class="rule-main">
+        <div class="rule-top">
+          <div class="rule-name">${esc(r.name)}</div>
+          <span class="proto">${esc(r.protocol)}</span>
+        </div>
+        <div class="rule-path">${esc(r.listen)} → ${esc(r.target)}</div>
+        <div class="rule-foot">
+          <span class="badge ${r.running ? 'on' : 'off'}">${r.running ? '运行中' : '已停止'}</span>
+          <span class="traffic">↑${fmt(r.stats.bytes_in)} ↓${fmt(r.stats.bytes_out)} · ${r.stats.active||0} 连接</span>
+        </div>
+      </div>
+      <div class="rule-actions">
+        ${r.running
+          ? `<button class="btn sm warn" onclick="act('${r.id}','stop')">停止</button>`
+          : `<button class="btn sm ok" onclick="act('${r.id}','start')">启动</button>`}
+        <button class="btn sm danger" onclick="del('${r.id}')">删除</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function refresh() {
+  try { render(await api('/api/rules')); $('err').textContent = ''; }
+  catch (e) { if (e.message !== '请先登录') $('err').textContent = e.message; }
+}
+
+async function addRule(ev) {
+  ev.preventDefault();
+  try {
+    await api('/api/rules', {
+      method: 'POST',
+      body: JSON.stringify({
+        protocol: $('protocol').value,
+        name: $('name').value,
+        listen: $('listen').value,
+        target: $('target').value
+      })
+    });
+    closeModal('add');
+    await refresh();
+  } catch (e) { $('err').textContent = e.message; }
+  return false;
+}
+
+async function act(id, action) {
+  try { await api('/api/rules/' + id + '/' + action, { method: 'POST' }); await refresh(); }
+  catch (e) { alert(e.message); }
+}
+
+async function del(id) {
+  const ok = await askConfirm({
+    title: '删除规则',
+    desc: '删除后不可恢复，确定删除这条转发规则吗？',
+    okText: '删除',
+    danger: true
+  });
+  if (!ok) return;
+  try { await api('/api/rules/' + id, { method: 'DELETE' }); await refresh(); }
+  catch (e) { alert(e.message); }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (!$('modal-confirm').hidden) closeConfirm(false);
+    closeModal('add');
+    closeModal('pass');
+  }
+});
+
+(async () => {
+  try {
+    const st = await api('/api/auth');
+    if (st.need_setup) showGate(true);
+    else if (st.ok) showApp();
+    else showGate(false);
+  } catch (_) { showGate(false); }
+})();
+</script>
+</body>
+</html>

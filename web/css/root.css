@@ -1,0 +1,44 @@
+/* 主题变量 —— 页面/卡片/弹窗共用 */
+html {
+    --main_bg_color: url(../img/background.jpg);
+    --main_text_color: #eeeeee;
+    --gradient: linear-gradient(120deg, #bd34fe, #e0321b 30%, #41d1ff 60%);
+    --purple_text_color: #747bff;
+    --text_bg_color: rgba(0, 0, 0, 0.35);
+    --item_bg_color: rgba(16, 20, 30, 0.78);
+    --item_hover_color: rgba(36, 44, 60, 0.72);
+    --item_left_title_color: #ffffff;
+    --item_left_text_color: rgba(255, 255, 255, 0.72);
+    --footer_text_color: #ffffff;
+    --card_filter: 0px;
+    --back_filter: 18px;
+    --back_filter_color: #00000040;
+    --fill: #ffffff;
+    --ok: #3ecf8e;
+    --warn: #f0a030;
+    --danger: #e85d5d;
+    --card_border: rgba(255, 255, 255, 0.12);
+    --input_bg: rgba(0, 0, 0, 0.4);
+    --modal_bg: rgba(14, 18, 28, 0.92);
+    --modal_blur: 18px;
+}
+
+html[data-theme="Dark"] {
+    --main_text_color: #fff;
+    --gradient: linear-gradient(120deg, rgb(133, 62, 255), #f76cc6 30%, #fff 60%);
+    --purple_text_color: #8b91ff;
+    --text_bg_color: rgba(8, 6, 18, 0.65);
+    --item_bg_color: rgb(19, 20, 24);
+    --item_hover_color: rgb(28, 30, 36);
+    --item_left_title_color: #fff;
+    --item_left_text_color: #8e8e8e;
+    --footer_text_color: #646464;
+    --card_filter: 0px;
+    --back_filter: 0px;
+    --back_filter_color: #000;
+    --fill: #ffffff;
+    --card_border: rgba(255, 255, 255, 0.08);
+    --input_bg: rgba(0, 0, 0, 0.45);
+    --modal_bg: rgb(19, 20, 24);
+    --modal_blur: 14px;
+}
