@@ -29,6 +29,7 @@ WEB_PORT="8080"
 PASSWORD=""
 NONINTERACTIVE=0
 DO_UNINSTALL=0
+DO_UPDATE=0
 START_NOW=1
 SKIP_MENU=0
 
@@ -68,6 +69,7 @@ tcpfwd 一键脚本 v${VERSION}
   -P, --pass PASS     管理密码 (≥4 位)
   -u, --url BASE      二进制下载根地址
   -y, --yes           非交互直接安装
+      --update        更新到最新版（保留配置）
       --uninstall     直接卸载
       --no-start      只 enable 不 start
   -h, --help          帮助
@@ -82,6 +84,7 @@ while [[ $# -gt 0 ]]; do
     -u|--url) DOWNLOAD_BASE="$2"; shift 2 ;;
     -y|--yes) NONINTERACTIVE=1; SKIP_MENU=1; shift ;;
     --no-start) START_NOW=0; shift ;;
+    --update) DO_UPDATE=1; SKIP_MENU=1; shift ;;
     --uninstall) DO_UNINSTALL=1; SKIP_MENU=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) error "未知参数: $1"; usage; exit 1 ;;
@@ -498,6 +501,95 @@ do_restart() {
   show_access "$WEB_PORT"
 }
 
+current_version() {
+  local bin="${INSTALL_DIR}/${APP_NAME}"
+  if [[ -x "$bin" ]]; then
+    "$bin" -version 2>/dev/null | awk '{print $NF; exit}' || echo "未知"
+  else
+    echo "未安装"
+  fi
+}
+
+do_update() {
+  need_root
+  detect_platform
+
+  if ! is_installed; then
+    error "尚未安装 tcpfwd，请先安装"
+    return 1
+  fi
+
+  local old_ver new_ver
+  old_ver="$(current_version)"
+  load_installed_port
+
+  echo ""
+  echo "======================================"
+  echo "   tcpfwd 更新"
+  echo "======================================"
+  info "当前版本: ${old_ver}"
+  info "目标版本: ${VERSION}（latest）"
+  info "保留配置: 端口 / 密码 / 转发规则不变"
+  echo ""
+
+  if [[ "$NONINTERACTIVE" -ne 1 ]]; then
+    local yn
+    yn="$(ask_input "确认下载并更新？(Y/n)" "Y")"
+    if [[ "$yn" =~ ^[Nn]$ ]]; then
+      warn "已取消"
+      return 0
+    fi
+  fi
+
+  local tmp_bin
+  tmp_bin="$(mktemp)"
+
+  # 更新时强制走远程 latest，避免用到本地旧二进制
+  local saved_pipe="$PIPE_MODE"
+  PIPE_MODE=1
+  if ! download_binary "$tmp_bin"; then
+    rm -f "$tmp_bin"
+    PIPE_MODE="$saved_pipe"
+    error "下载失败"
+    return 1
+  fi
+  PIPE_MODE="$saved_pipe"
+
+  if have_cmd systemctl && systemctl list-unit-files 2>/dev/null | grep -q '^tcpfwd\.service'; then
+    info "停止服务..."
+    systemctl stop tcpfwd 2>/dev/null || true
+  else
+    pkill -f "${INSTALL_DIR}/${APP_NAME}" 2>/dev/null || true
+  fi
+
+  install -m 755 "$tmp_bin" "${INSTALL_DIR}/${APP_NAME}"
+  rm -f "$tmp_bin"
+  mkdir -p /usr/local/bin
+  ln -sfn "${INSTALL_DIR}/${APP_NAME}" "/usr/local/bin/${APP_NAME}"
+
+  new_ver="$(current_version)"
+  info "已更新: ${old_ver} → ${new_ver}"
+
+  if have_cmd systemctl && systemctl list-unit-files 2>/dev/null | grep -q '^tcpfwd\.service'; then
+    info "启动服务..."
+    systemctl start tcpfwd
+    sleep 1
+    systemctl --no-pager --full status tcpfwd.service || true
+  else
+    nohup "${INSTALL_DIR}/start.sh" >>"${INSTALL_DIR}/tcpfwd.log" 2>&1 &
+    info "已后台启动"
+  fi
+
+  echo ""
+  echo "======================================"
+  info "更新完成"
+  echo "  版本 : ${new_ver}"
+  echo "  目录 : ${INSTALL_DIR}"
+  echo "  端口 : ${WEB_PORT}"
+  echo "======================================"
+  show_access "$WEB_PORT"
+}
+
 do_status() {
   if have_cmd systemctl && systemctl list-unit-files 2>/dev/null | grep -q '^tcpfwd\.service'; then
     systemctl --no-pager --full status tcpfwd || true
@@ -524,27 +616,30 @@ show_menu() {
   echo "======================================"
   echo "   tcpfwd 管理菜单  v${VERSION}"
   echo "======================================"
-  echo "  1) 重新安装 / 覆盖安装"
-  echo "  2) 启动 / 重启服务"
-  echo "  3) 停止服务"
-  echo "  4) 查看状态"
-  echo "  5) 显示访问地址"
-  echo "  6) 卸载"
+  echo "  1) 更新到最新版（保留配置）"
+  echo "  2) 重新安装 / 覆盖安装"
+  echo "  3) 启动 / 重启服务"
+  echo "  4) 停止服务"
+  echo "  5) 查看状态"
+  echo "  6) 显示访问地址"
+  echo "  7) 卸载"
   echo "  0) 退出"
   echo "======================================"
+  info "当前版本: $(current_version)"
   local choice
   choice="$(ask_input "请选择" "0")"
   case "$choice" in
-    1) do_install ;;
-    2) do_restart ;;
-    3)
+    1) do_update ;;
+    2) do_install ;;
+    3) do_restart ;;
+    4)
       need_root
       systemctl stop tcpfwd 2>/dev/null || true
       info "已停止"
       ;;
-    4) do_status ;;
-    5) do_show_url ;;
-    6) do_uninstall ;;
+    5) do_status ;;
+    6) do_show_url ;;
+    7) do_uninstall ;;
     0|"") info "已退出"; exit 0 ;;
     *) error "无效选项"; exit 1 ;;
   esac
@@ -555,6 +650,12 @@ main() {
 
   if [[ "$DO_UNINSTALL" -eq 1 ]]; then
     do_uninstall
+    return 0
+  fi
+
+  if [[ "$DO_UPDATE" -eq 1 ]]; then
+    NONINTERACTIVE=1
+    do_update
     return 0
   fi
 
