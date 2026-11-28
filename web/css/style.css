@@ -591,6 +591,12 @@ input:focus, select:focus {
 
 .route .field { margin-bottom: 12px; }
 
+.row2 {
+    display: grid;
+    grid-template-columns: 1fr 110px;
+    gap: 8px;
+}
+
 .route-arrow {
     padding-bottom: 14px;
     font-size: 16px;

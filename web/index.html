@@ -28,7 +28,7 @@
       <div class="brand-sub">TCP / UDP 转发</div>
     </div>
     <div class="top-actions">
-      <button class="btn" type="button" onclick="openModal('add')">＋ 添加</button>
+      <button class="btn" type="button" onclick="openAdd()">＋ 添加</button>
       <button class="icon-btn" type="button" onclick="openModal('pass')" title="修改密码">
         <svg viewBox="0 0 1024 1024"><path d="M832 464H768V320a256 256 0 1 0-512 0v144H192a64 64 0 0 0-64 64v384a64 64 0 0 0 64 64h640a64 64 0 0 0 64-64V528a64 64 0 0 0-64-64zM320 320a192 192 0 1 1 384 0v144H320V320z"/></svg>
       </button>
@@ -64,8 +64,8 @@
   <div class="modal-card">
     <div class="modal-head">
       <div>
-        <h3>添加规则</h3>
-        <p class="modal-desc">把本地端口流量转到目标地址</p>
+        <h3 id="rule-title">添加规则</h3>
+        <p class="modal-desc">把本机端口流量转到目标地址</p>
       </div>
       <button type="button" class="modal-close" onclick="closeModal('add')" aria-label="关闭">
         <svg viewBox="0 0 24 24"><path d="M6.4 6.4a1 1 0 0 1 1.4 0L12 10.6l4.2-4.2a1 1 0 1 1 1.4 1.4L13.4 12l4.2 4.2a1 1 0 0 1-1.4 1.4L12 13.4l-4.2 4.2a1 1 0 0 1-1.4-1.4L10.6 12 6.4 7.8a1 1 0 0 1 0-1.4z"/></svg>
@@ -84,21 +84,24 @@
         <span class="field-label">名称 <em>可选</em></span>
         <input id="name" placeholder="例如 ssh-home" autocomplete="off">
       </div>
-      <div class="route">
-        <div class="field">
-          <span class="field-label">本地监听</span>
-          <input id="listen" placeholder=":2222" required autocomplete="off">
-        </div>
-        <div class="route-arrow" aria-hidden="true">→</div>
+      <div class="field">
+        <span class="field-label">本机端口</span>
+        <input id="listen" type="number" min="1" max="65535" placeholder="2222" required autocomplete="off">
+      </div>
+      <div class="row2">
         <div class="field">
           <span class="field-label">目标地址</span>
-          <input id="target" placeholder="192.168.1.10:22" required autocomplete="off">
+          <input id="target-host" placeholder="192.168.1.10" required autocomplete="off">
+        </div>
+        <div class="field">
+          <span class="field-label">目标端口</span>
+          <input id="target-port" type="number" min="1" max="65535" placeholder="22" required autocomplete="off">
         </div>
       </div>
       <div class="err" id="err"></div>
       <div class="modal-actions">
         <button class="btn ghost" type="button" onclick="closeModal('add')">取消</button>
-        <button class="btn" type="submit">确认添加</button>
+        <button class="btn" type="submit" id="rule-submit">确认添加</button>
       </div>
     </form>
   </div>
@@ -209,6 +212,65 @@ function pickProto(btn) {
   $('protocol').value = btn.dataset.v;
 }
 
+let editingId = null;
+let ruleCache = [];
+
+function setProto(v) {
+  $('protocol').value = v;
+  document.querySelectorAll('#proto-seg .seg-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.v === v);
+  });
+}
+
+function resetRuleForm() {
+  editingId = null;
+  setProto('tcp');
+  $('name').value = '';
+  $('listen').value = '';
+  $('target-host').value = '';
+  $('target-port').value = '';
+  $('err').textContent = '';
+  $('rule-title').textContent = '添加规则';
+  $('rule-submit').textContent = '确认添加';
+}
+
+// 拆分 "host:port" / "[::1]:80" / ":8080"
+function splitAddr(addr) {
+  addr = String(addr || '');
+  const i = addr.lastIndexOf(':');
+  if (i < 0) return { host: addr, port: '' };
+  let host = addr.slice(0, i);
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  return { host, port: addr.slice(i + 1) };
+}
+
+function joinAddr(host, port) {
+  host = host.trim();
+  if (host.includes(':') && !host.startsWith('[')) host = '[' + host + ']';
+  return host + ':' + String(port).trim();
+}
+
+function openAdd() {
+  resetRuleForm();
+  openModal('add');
+}
+
+function openEdit(id) {
+  const r = ruleCache.find(x => x.id === id);
+  if (!r) return;
+  resetRuleForm();
+  editingId = id;
+  setProto(r.protocol);
+  $('name').value = r.name;
+  $('listen').value = splitAddr(r.listen).port;
+  const t = splitAddr(r.target);
+  $('target-host').value = t.host;
+  $('target-port').value = t.port;
+  $('rule-title').textContent = '编辑规则';
+  $('rule-submit').textContent = '保存修改';
+  openModal('add');
+}
+
 function openModal(name) {
   const el = $('modal-' + name);
   el.hidden = false;
@@ -226,16 +288,6 @@ function closeModal(name) {
     el.hidden = true;
     document.body.style.overflow = '';
   }, 200);
-  if (name === 'add') {
-    $('protocol').value = 'tcp';
-    $('name').value = '';
-    $('listen').value = '';
-    $('target').value = '';
-    $('err').textContent = '';
-    document.querySelectorAll('#proto-seg .seg-item').forEach(el => {
-      el.classList.toggle('active', el.dataset.v === 'tcp');
-    });
-  }
   if (name === 'pass') {
     $('old-pass').value = '';
     $('new-pass').value = '';
@@ -349,6 +401,7 @@ function render(rules) {
   $('s-run').textContent = running;
   $('s-active').textContent = active;
   $('s-uptime').textContent = fmtUptime();
+  ruleCache = rules;
 
   const el = $('list');
   if (!rules.length) {
@@ -362,7 +415,7 @@ function render(rules) {
           <div class="rule-name">${esc(r.name)}</div>
           <span class="proto">${esc(r.protocol)}</span>
         </div>
-        <div class="rule-path">${esc(r.listen)} → ${esc(r.target)}</div>
+        <div class="rule-path">${esc(splitAddr(r.listen).port)} → ${esc(r.target)}</div>
         <div class="rule-foot">
           <span class="badge ${r.running ? 'on' : 'off'}">${r.running ? '运行中' : '已停止'}</span>
           <span class="traffic">↑${fmt(r.stats.bytes_in)} ↓${fmt(r.stats.bytes_out)} · ${r.stats.active||0} 连接</span>
@@ -372,6 +425,7 @@ function render(rules) {
         ${r.running
           ? `<button class="btn sm warn" onclick="act('${r.id}','stop')">停止</button>`
           : `<button class="btn sm ok" onclick="act('${r.id}','start')">启动</button>`}
+        <button class="btn sm" onclick="openEdit('${r.id}')">编辑</button>
         <button class="btn sm danger" onclick="del('${r.id}')">删除</button>
       </div>
     </div>
@@ -386,15 +440,17 @@ async function refresh() {
 async function addRule(ev) {
   ev.preventDefault();
   try {
-    await api('/api/rules', {
-      method: 'POST',
-      body: JSON.stringify({
-        protocol: $('protocol').value,
-        name: $('name').value,
-        listen: $('listen').value,
-        target: $('target').value
-      })
+    const body = JSON.stringify({
+      protocol: $('protocol').value,
+      name: $('name').value,
+      listen: ':' + $('listen').value.trim(),
+      target: joinAddr($('target-host').value, $('target-port').value)
     });
+    if (editingId) {
+      await api('/api/rules/' + editingId, { method: 'PUT', body });
+    } else {
+      await api('/api/rules', { method: 'POST', body });
+    }
     closeModal('add');
     await refresh();
   } catch (e) { $('err').textContent = e.message; }

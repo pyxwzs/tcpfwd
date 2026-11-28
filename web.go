@@ -268,6 +268,18 @@ func (w *WebServer) views() []ruleView {
 	return out
 }
 
+// normalizeListen 允许只传端口号（如 "2222"），自动补成 ":2222"。
+func normalizeListen(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if !strings.Contains(s, ":") {
+		return ":" + s
+	}
+	return s
+}
+
 func writeJSON(rw http.ResponseWriter, code int, v any) {
 	rw.Header().Set("Content-Type", "application/json")
 	rw.WriteHeader(code)
@@ -289,6 +301,8 @@ func (w *WebServer) handleRules(rw http.ResponseWriter, r *http.Request) {
 			writeJSON(rw, 400, map[string]string{"error": "protocol must be tcp or udp"})
 			return
 		}
+		rule.Listen = normalizeListen(rule.Listen)
+		rule.Target = strings.TrimSpace(rule.Target)
 		if rule.Listen == "" || rule.Target == "" {
 			writeJSON(rw, 400, map[string]string{"error": "listen and target required"})
 			return
@@ -354,22 +368,35 @@ func (w *WebServer) handleRule(rw http.ResponseWriter, r *http.Request) {
 			writeJSON(rw, 400, map[string]string{"error": err.Error()})
 			return
 		}
-		w.mgr.Stop(id)
 		upd.ID = id
+		upd.Protocol = strings.ToLower(strings.TrimSpace(upd.Protocol))
 		if upd.Protocol != "tcp" && upd.Protocol != "udp" {
 			upd.Protocol = rule.Protocol
 		}
-		if upd.Name == "" {
-			upd.Name = rule.Name
-		}
-		upd.Enabled = true
-		if err := w.mgr.Start(upd); err != nil {
-			writeJSON(rw, 400, map[string]string{"error": err.Error()})
+		upd.Listen = normalizeListen(upd.Listen)
+		upd.Target = strings.TrimSpace(upd.Target)
+		if upd.Listen == "" || upd.Target == "" {
+			writeJSON(rw, 400, map[string]string{"error": "listen and target required"})
 			return
+		}
+		upd.Name = strings.TrimSpace(upd.Name)
+		if upd.Name == "" {
+			upd.Name = upd.Listen + " -> " + upd.Target
+		}
+		wasRunning := w.mgr.IsRunning(id)
+		upd.Enabled = wasRunning
+		w.mgr.Stop(id)
+		if wasRunning {
+			if err := w.mgr.Start(upd); err != nil {
+				// 新配置启动失败，恢复旧规则
+				_ = w.mgr.Start(rule)
+				writeJSON(rw, 400, map[string]string{"error": err.Error()})
+				return
+			}
 		}
 		w.store.Upsert(upd)
 		_ = w.store.Save()
-		writeJSON(rw, 200, ruleView{Rule: upd, Running: true, Stats: w.mgr.Stats(id)})
+		writeJSON(rw, 200, ruleView{Rule: upd, Running: wasRunning, Stats: w.mgr.Stats(id)})
 	default:
 		rw.WriteHeader(405)
 	}
